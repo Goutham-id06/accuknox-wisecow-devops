@@ -11,6 +11,15 @@ on:
       - "k8s/**"
       - ".github/workflows/docker-k8s-cicd.yml"
 
+  workflow_dispatch:
+    inputs:
+      deploy_to_eks:
+        description: "Deploy to EKS (enable only after Terraform infrastructure is ready)"
+        required: true
+        type: boolean
+        default: false
+
+
 jobs:
   docker:
     name: Build and Push Docker Image
@@ -65,6 +74,7 @@ jobs:
     name: Deploy to Amazon EKS
     needs: docker
     runs-on: ubuntu-latest
+    if: github.event_name == 'push' || inputs.deploy_to_eks
 
     steps:
       - name: Checkout Repository
