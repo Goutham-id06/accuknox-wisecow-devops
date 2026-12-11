@@ -512,8 +512,8 @@ resource "aws_instance" "eks_admin" {
 
     # Match kubectl minor version to the EKS control plane version.
     EKS_VERSION=$(aws eks describe-cluster --name ${var.eks_cluster_name} --region ${var.aws_region} --query 'cluster.version' --output text)
-    KUBECTL_VERSION=$(curl -fsSL "https://dl.k8s.io/release/stable-${EKS_VERSION}.txt")
-    curl -fsSLo /usr/local/bin/kubectl "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
+    KUBECTL_VERSION=$(curl -fsSL "https://dl.k8s.io/release/stable-$${EKS_VERSION}.txt")
+    curl -fsSLo /usr/local/bin/kubectl "https://dl.k8s.io/release/$${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
     chmod 0755 /usr/local/bin/kubectl
 
     cat >/usr/local/bin/eks-connect <<'SCRIPT'
