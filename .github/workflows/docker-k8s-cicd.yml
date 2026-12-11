@@ -121,7 +121,7 @@ jobs:
             sed "s|\${ACM_CERTIFICATE_ARN}|$ACM_CERTIFICATE_ARN|g" k8s/ingress.yml > /tmp/ingress.yml
             echo "HTTPS ingress will be configured."
           else
-            echo "::warning::ACM certificate is not issued yet. Add the DNS validation CNAME records below in GoDaddy. The app will be deployed over HTTP until validation completes."
+            echo "::warning::ACM certificate is not issued yet. Add the DNS validation CNAME records below to the Route 53 hosted zone for goutham.shop. The app will be deployed over HTTP until validation completes."
             aws acm describe-certificate --region ap-southeast-2 --certificate-arn "$ACM_CERTIFICATE_ARN" \
               --query 'Certificate.DomainValidationOptions[].{Domain:DomainName,Name:ResourceRecord.Name,Type:ResourceRecord.Type,Value:ResourceRecord.Value,Status:ValidationStatus}' \
               --output table
@@ -134,7 +134,14 @@ jobs:
           kubectl apply -f /tmp/deployment.yml
           kubectl apply -f k8s/service.yml
           kubectl apply -f /tmp/ingress.yml
-          kubectl rollout status deployment/wisecow --timeout=300s
+          if ! kubectl rollout status deployment/wisecow --timeout=300s; then
+            echo "Deployment rollout failed; collecting diagnostics."
+            kubectl get pods -A -o wide || true
+            kubectl describe deployment wisecow || true
+            kubectl get replicasets -o wide || true
+            kubectl get events --sort-by=.lastTimestamp | tail -60 || true
+            exit 1
+          fi
           kubectl get nodes -o wide
           kubectl get pods -o wide
           kubectl get services
@@ -146,4 +153,4 @@ jobs:
           done
           test -n "$ALB_DNS" || { echo "ALB hostname was not assigned"; exit 1; }
           echo "Wisecow ALB DNS: $ALB_DNS"
-          echo "GoDaddy DNS: create CNAME records for goutham.shop and www.goutham.shop pointing to $ALB_DNS. For the root domain, use GoDaddy ALIAS/ANAME or forwarding if CNAME flattening is unavailable."
+          echo "Route 53 DNS: create/update an Alias A record for goutham.shop and a CNAME or Alias record for www.goutham.shop pointing to $ALB_DNS."
