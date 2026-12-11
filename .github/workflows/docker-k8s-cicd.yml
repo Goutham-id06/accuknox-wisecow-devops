@@ -6,6 +6,10 @@ on:
     paths:
       - "app/**"
       - "Dockerfile"
+  workflow_run:
+    workflows: ["Terraform Infrastructure"]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       deploy_to_eks:
@@ -20,6 +24,7 @@ permissions:
 jobs:
   build:
     name: Build, test and push image
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_commit.message == 'Continue Terraform provisioning after importing pre-existing IAM roles')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -50,7 +55,7 @@ jobs:
   deploy:
     name: Deploy Wisecow to EKS with ALB and HTTPS
     needs: build
-    if: github.event_name == 'push' || inputs.deploy_to_eks
+    if: github.event_name == 'push' || inputs.deploy_to_eks || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_commit.message == 'Continue Terraform provisioning after importing pre-existing IAM roles')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
