@@ -1,38 +1,30 @@
-
-name: Terraform CI
+name: Terraform Infrastructure
 
 on:
-  ##push:
-    ##branches:
-      ##- main
-    ##paths:
-      ##- "terraform/**"
-      ##- ".github/workflows/terraform.yml"
-
   workflow_dispatch:
     inputs:
       action:
-        description: "Choose Terraform operation"
+        description: "Choose a safe Terraform operation"
         required: true
         type: choice
         options:
+          - validate
           - plan
-          - apply
-          - destroy
 
 permissions:
   contents: read
-  
+
+concurrency:
+  group: wisecow-terraform
+  cancel-in-progress: false
 
 jobs:
   terraform:
-    name: Terraform
+    name: Terraform Validate and Plan
     runs-on: ubuntu-latest
-
     defaults:
       run:
         working-directory: terraform
-
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -53,19 +45,13 @@ jobs:
         run: terraform fmt -check -recursive
 
       - name: Terraform Init
-        run: terraform init -input=false
+        run: terraform init -backend=false -input=false
 
       - name: Terraform Validate
         run: terraform validate
 
       - name: Terraform Plan
-        if: github.event_name == 'push' || inputs.action == 'plan' || inputs.action == 'apply'
-        run: terraform plan -input=false -out=tfplan
-
-      - name: Terraform Apply
-        if: inputs.action == 'apply'
-        run: terraform apply -input=false -auto-approve tfplan
-
-      - name: Terraform Destroy
-        if: inputs.action == 'destroy'
-        run: terraform destroy -input=false -auto-approve
+        if: inputs.action == 'plan'
+        run: |
+          echo "::warning::This is a validation-only plan without remote state. Do not apply it to the existing EKS environment."
+          terraform plan -refresh=false -input=false -lock=false
