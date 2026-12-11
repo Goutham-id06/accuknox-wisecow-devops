@@ -474,6 +474,17 @@ resource "aws_security_group" "eks_admin" {
   }
 }
 
+# Permit the admin EC2 to reach the private EKS Kubernetes API endpoint.
+# The endpoint resolves to a private VPC address from this instance.
+resource "aws_vpc_security_group_ingress_rule" "eks_api_from_admin" {
+  security_group_id            = aws_eks_cluster.main.vpc_config[0].cluster_security_group_id
+  referenced_security_group_id = aws_security_group.eks_admin.id
+  ip_protocol                  = "tcp"
+  from_port                    = 443
+  to_port                      = 443
+  description                  = "HTTPS from the EKS admin EC2"
+}
+
 data "aws_ami" "amazon_linux_2023" {
   most_recent = true
   owners      = ["amazon"]
