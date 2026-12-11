@@ -5,12 +5,25 @@ metadata:
   annotations:
     alb.ingress.kubernetes.io/scheme: internet-facing
     alb.ingress.kubernetes.io/target-type: ip
-    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP":80}]'
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP":80},{"HTTPS":443}]'
+    alb.ingress.kubernetes.io/certificate-arn: arn:aws:acm:ap-southeast-2:787361123180:certificate/acb85a98-cb22-4a20-8ab7-d3eeb9501128
+    alb.ingress.kubernetes.io/ssl-redirect: '443'
 
 spec:
   ingressClassName: alb
   rules:
-    - http:
+    - host: goutham.shop
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: wisecow-service
+                port:
+                  number: 80
+    - host: www.goutham.shop
+      http:
         paths:
           - path: /
             pathType: Prefix
