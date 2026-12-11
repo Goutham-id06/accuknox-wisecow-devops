@@ -6,6 +6,7 @@ on:
     paths:
       - "app/**"
       - "Dockerfile"
+      - "k8s/**"
       - ".github/workflows/docker-k8s-cicd.yml"
   workflow_run:
     workflows: ["Terraform Infrastructure"]
@@ -54,7 +55,7 @@ jobs:
           docker push goutham0604/wisecow:latest
 
   deploy:
-    name: Deploy Wisecow to EKS with HTTP ALB
+    name: Deploy Wisecow to EKS with HTTPS ALB
     needs: build
     if: github.event_name == 'push' || inputs.deploy_to_eks || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_commit.message == 'Continue Terraform provisioning after importing pre-existing IAM roles')
     runs-on: ubuntu-latest
@@ -97,7 +98,7 @@ jobs:
             --set serviceAccount.name=aws-load-balancer-controller \
             --wait --timeout 5m
           kubectl rollout status deployment/aws-load-balancer-controller -n kube-system --timeout=180s
-      - name: Deploy application and HTTP ALB ingress
+      - name: Deploy application and HTTPS ALB ingress
         run: |
           set -euo pipefail
 
@@ -125,13 +126,13 @@ jobs:
           test -n "$ALB_DNS" || { echo "ALB hostname was not assigned"; exit 1; }
           echo "Wisecow ALB DNS: $ALB_DNS"
           for attempt in {1..30}; do
-            if curl -fsS --max-time 10 "http://${ALB_DNS}/" -o /tmp/wisecow-alb.html && grep -q "<pre>" /tmp/wisecow-alb.html; then
-              echo "Wisecow application returned a valid HTTP response through the ALB."
+            if curl -fsS --max-time 10 --connect-to "goutham.shop:443:$ALB_DNS:443" https://goutham.shop/ -o /tmp/wisecow-alb.html && grep -q "<pre>" /tmp/wisecow-alb.html; then
+              echo "Wisecow application returned a valid HTTPS response through the ALB."
               exit 0
             fi
-            echo "Waiting for ALB target health and application response (attempt ${attempt}/30)..."
+            echo "Waiting for HTTPS ALB listener, healthy targets and application response (attempt ${attempt}/30)..."
             sleep 10
           done
-          echo "ALB did not return the expected Wisecow response."
+          echo "ALB did not return the expected Wisecow HTTPS response."
           kubectl describe ingress wisecow-ingress || true
           exit 1
