@@ -80,7 +80,7 @@ jobs:
       - name: Install kubectl
         uses: azure/setup-kubectl@v4
         with:
-          version: '1.32.0'
+          version: 'v1.32.0'
 
       - name: Update kubeconfig
         run: |
