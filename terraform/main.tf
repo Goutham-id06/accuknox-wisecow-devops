@@ -314,6 +314,8 @@ resource "aws_iam_policy" "aws_load_balancer_controller" {
   policy      = file("${path.module}/aws-load-balancer-controller-iam-policy.json")
 }
 
+data "aws_caller_identity" "current" {}
+
 resource "aws_iam_role" "aws_load_balancer_controller" {
   name = "wisecow-aws-load-balancer-controller-role"
 
@@ -325,6 +327,14 @@ resource "aws_iam_role" "aws_load_balancer_controller" {
         Service = "pods.eks.amazonaws.com"
       }
       Action = ["sts:AssumeRole", "sts:TagSession"]
+      Condition = {
+        StringEquals = {
+          "aws:SourceAccount" = data.aws_caller_identity.current.account_id
+        }
+        ArnLike = {
+          "aws:SourceArn" = "arn:aws:eks:${var.aws_region}:${data.aws_caller_identity.current.account_id}:cluster/${aws_eks_cluster.main.name}"
+        }
+      }
     }]
   })
 }
