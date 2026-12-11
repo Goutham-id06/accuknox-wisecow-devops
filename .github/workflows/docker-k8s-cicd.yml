@@ -90,14 +90,40 @@ jobs:
             --set serviceAccount.name=aws-load-balancer-controller \
             --wait --timeout 5m
       - name: Deploy application and HTTPS ingress
-        env:
-          ACM_CERTIFICATE_ARN: ${{ secrets.ACM_CERTIFICATE_ARN }}
         run: |
-          if [ -z "$ACM_CERTIFICATE_ARN" ]; then
-            ACM_CERTIFICATE_ARN=$(aws acm list-certificates --region ap-southeast-2 --query "CertificateSummaryList[?DomainName=='goutham.shop' && Status=='ISSUED'].CertificateArn | [0]" --output text)
+          set -euo pipefail
+
+          ACM_CERTIFICATE_ARN=$(aws acm list-certificates --region ap-southeast-2 --query "CertificateSummaryList[?DomainName=='goutham.shop'].CertificateArn | [0]" --output text)
+          if [ -z "$ACM_CERTIFICATE_ARN" ] || [ "$ACM_CERTIFICATE_ARN" = "None" ]; then
+            echo "Requesting ACM certificate for goutham.shop and www.goutham.shop..."
+            ACM_CERTIFICATE_ARN=$(aws acm request-certificate \
+              --region ap-southeast-2 \
+              --domain-name goutham.shop \
+              --subject-alternative-names www.goutham.shop \
+              --validation-method DNS \
+              --idempotency-token wisecow2026 \
+              --query CertificateArn --output text)
           fi
-          test -n "$ACM_CERTIFICATE_ARN" && test "$ACM_CERTIFICATE_ARN" != "None" || { echo "No issued ACM certificate found for goutham.shop. Add ACM_CERTIFICATE_ARN as a GitHub secret."; exit 1; }
-          sed "s|\${ACM_CERTIFICATE_ARN}|$ACM_CERTIFICATE_ARN|g" k8s/ingress.yml > /tmp/ingress.yml
+
+          CERT_STATUS=$(aws acm describe-certificate --region ap-southeast-2 --certificate-arn "$ACM_CERTIFICATE_ARN" --query 'Certificate.Status' --output text)
+          echo "ACM certificate: $ACM_CERTIFICATE_ARN"
+          echo "ACM certificate status: $CERT_STATUS"
+
+          if [ "$CERT_STATUS" = "ISSUED" ]; then
+            sed "s|\${ACM_CERTIFICATE_ARN}|$ACM_CERTIFICATE_ARN|g" k8s/ingress.yml > /tmp/ingress.yml
+            echo "HTTPS ingress will be configured."
+          else
+            echo "::warning::ACM certificate is not issued yet. Add the DNS validation CNAME records below in GoDaddy. The app will be deployed over HTTP until validation completes."
+            aws acm describe-certificate --region ap-southeast-2 --certificate-arn "$ACM_CERTIFICATE_ARN" \
+              --query 'Certificate.DomainValidationOptions[].{Domain:DomainName,Name:ResourceRecord.Name,Type:ResourceRecord.Type,Value:ResourceRecord.Value,Status:ValidationStatus}' \
+              --output table
+            sed \
+              -e '/alb.ingress.kubernetes.io/listen-ports:/d' \
+              -e '/alb.ingress.kubernetes.io/ssl-redirect:/d' \
+              -e '/alb.ingress.kubernetes.io/certificate-arn:/d' \
+              k8s/ingress.yml > /tmp/ingress.yml
+          fi
+
           kubectl set image -f k8s/Deployment.yml wisecow=goutham0604/wisecow:${{ github.sha }} --local -o yaml > /tmp/deployment.yml
           kubectl apply -f /tmp/deployment.yml
           kubectl apply -f k8s/service.yml
@@ -106,6 +132,7 @@ jobs:
           kubectl get nodes -o wide
           kubectl get pods -o wide
           kubectl get services
+
           for attempt in {1..30}; do
             ALB_DNS=$(kubectl get ingress wisecow-ingress -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')
             [ -n "$ALB_DNS" ] && break
@@ -113,3 +140,4 @@ jobs:
           done
           test -n "$ALB_DNS" || { echo "ALB hostname was not assigned"; exit 1; }
           echo "Wisecow ALB DNS: $ALB_DNS"
+          echo "GoDaddy DNS: create CNAME records for goutham.shop and www.goutham.shop pointing to $ALB_DNS. For the root domain, use GoDaddy ALIAS/ANAME or forwarding if CNAME flattening is unavailable."
