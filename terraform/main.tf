@@ -393,3 +393,145 @@ resource "aws_eks_pod_identity_association" "aws_load_balancer_controller" {
 
   depends_on = [aws_eks_addon.pod_identity_agent]
 }
+
+
+# ==========================================
+# KUBERNETES ADMINISTRATION EC2
+# Reference-pattern admin/client host, managed by Terraform.
+# SSM access only; no inbound SSH.
+# ==========================================
+
+resource "aws_iam_role" "eks_admin" {
+  name = "wisecow-eks-admin-role"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect = "Allow"
+      Principal = { Service = "ec2.amazonaws.com" }
+      Action = "sts:AssumeRole"
+    }]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "eks_admin_ssm" {
+  role       = aws_iam_role.eks_admin.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
+
+resource "aws_iam_role_policy" "eks_admin_describe" {
+  name = "wisecow-eks-admin-describe-cluster"
+  role = aws_iam_role.eks_admin.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["eks:DescribeCluster"]
+      Resource = aws_eks_cluster.main.arn
+    }]
+  })
+}
+
+resource "aws_iam_instance_profile" "eks_admin" {
+  name = "wisecow-eks-admin-instance-profile"
+  role = aws_iam_role.eks_admin.name
+}
+
+resource "aws_eks_access_entry" "eks_admin" {
+  cluster_name  = aws_eks_cluster.main.name
+  principal_arn = aws_iam_role.eks_admin.arn
+  type          = "STANDARD"
+}
+
+resource "aws_eks_access_policy_association" "eks_admin" {
+  cluster_name  = aws_eks_cluster.main.name
+  principal_arn = aws_iam_role.eks_admin.arn
+  policy_arn    = "arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy"
+
+  access_scope {
+    type = "cluster"
+  }
+
+  depends_on = [aws_eks_access_entry.eks_admin]
+}
+
+resource "aws_security_group" "eks_admin" {
+  name        = "wisecow-eks-admin-sg"
+  description = "SSM-managed EKS administration host; no inbound ports"
+  vpc_id      = aws_vpc.main.id
+
+  egress {
+    from_port   = 0
+    to_port     = 0
+    protocol    = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+
+  tags = {
+    Name    = "wisecow-eks-admin-sg"
+    Project = "wisecow"
+  }
+}
+
+data "aws_ami" "amazon_linux_2023" {
+  most_recent = true
+  owners      = ["amazon"]
+
+  filter {
+    name   = "name"
+    values = ["al2023-ami-2023.*-kernel-6.1-x86_64"]
+  }
+
+  filter {
+    name   = "architecture"
+    values = ["x86_64"]
+  }
+
+  filter {
+    name   = "state"
+    values = ["available"]
+  }
+}
+
+resource "aws_instance" "eks_admin" {
+  ami                         = data.aws_ami.amazon_linux_2023.id
+  instance_type               = "t3.micro"
+  subnet_id                   = aws_subnet.public_1.id
+  associate_public_ip_address = true
+  vpc_security_group_ids      = [aws_security_group.eks_admin.id]
+  iam_instance_profile        = aws_iam_instance_profile.eks_admin.name
+
+  user_data = <<-EOF
+    #!/bin/bash
+    set -euxo pipefail
+    dnf install -y curl
+    EKS_VERSION=$(aws eks describe-cluster --name ${var.eks_cluster_name} --region ${var.aws_region} --query 'cluster.version' --output text)
+    KUBECTL_VERSION=$(curl -fsSL "https://dl.k8s.io/release/$${EKS_VERSION}.txt")
+    curl -fsSLo /usr/local/bin/kubectl "https://dl.k8s.io/release/$${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
+    chmod 0755 /usr/local/bin/kubectl
+    systemctl enable --now amazon-ssm-agent
+    cat >/usr/local/bin/eks-connect <<'SCRIPT'
+    #!/bin/bash
+    set -e
+    aws eks update-kubeconfig --region ${var.aws_region} --name ${var.eks_cluster_name}
+    kubectl get nodes -o wide
+    kubectl get pods -A -o wide
+    SCRIPT
+    chmod 0755 /usr/local/bin/eks-connect
+  EOF
+
+  depends_on = [
+    aws_iam_role_policy_attachment.eks_admin_ssm,
+    aws_iam_role_policy.eks_admin_describe,
+    aws_eks_access_policy_association.eks_admin,
+    aws_route_table_association.public_1
+  ]
+
+  tags = {
+    Name      = "wisecow-k8s-admin"
+    Project   = "wisecow"
+    Role      = "eks-administration"
+    ManagedBy = "Terraform"
+  }
+}
