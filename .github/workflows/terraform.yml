@@ -58,6 +58,12 @@ jobs:
           BUCKET=goutham-wisecow-tfstate-787361123180-ap-southeast-2
           if aws s3api head-bucket --bucket "$BUCKET" 2>/dev/null; then
             terraform init -reconfigure -input=false
+            if aws iam get-role --role-name wisecow-eks-cluster-role >/dev/null 2>&1 && ! terraform state show aws_iam_role.eks_cluster >/dev/null 2>&1; then
+              terraform import -input=false aws_iam_role.eks_cluster wisecow-eks-cluster-role
+            fi
+            if aws iam get-role --role-name wisecow-eks-node-role >/dev/null 2>&1 && ! terraform state show aws_iam_role.eks_nodes >/dev/null 2>&1; then
+              terraform import -input=false aws_iam_role.eks_nodes wisecow-eks-node-role
+            fi
             if ! terraform state show aws_s3_bucket.terraform_state >/dev/null 2>&1; then
               terraform import -input=false aws_s3_bucket.terraform_state "$BUCKET"
             fi
