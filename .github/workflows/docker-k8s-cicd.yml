@@ -76,9 +76,15 @@ jobs:
           sudo install -m 0755 kubectl /usr/local/bin/kubectl
       - name: Configure EKS access
         run: aws eks update-kubeconfig --region ap-southeast-2 --name wisecow-eks
-      - name: Install AWS Load Balancer Controller
+      - name: Reinstall AWS Load Balancer Controller with fresh webhook certificates
         run: |
+          set -euo pipefail
           kubectl create serviceaccount aws-load-balancer-controller -n kube-system --dry-run=client -o yaml | kubectl apply -f -
+          # Remove stale webhook CA/configuration left by previous Helm upgrades.
+          helm uninstall aws-load-balancer-controller -n kube-system || true
+          kubectl delete mutatingwebhookconfiguration aws-load-balancer-webhook --ignore-not-found
+          kubectl delete validatingwebhookconfiguration aws-load-balancer-webhook --ignore-not-found
+          kubectl delete secret aws-load-balancer-tls -n kube-system --ignore-not-found
           VPC_ID=$(aws eks describe-cluster --name wisecow-eks --region ap-southeast-2 --query 'cluster.resourcesVpcConfig.vpcId' --output text)
           helm repo add eks https://aws.github.io/eks-charts
           helm repo update
@@ -90,6 +96,7 @@ jobs:
             --set serviceAccount.create=false \
             --set serviceAccount.name=aws-load-balancer-controller \
             --wait --timeout 5m
+          kubectl rollout status deployment/aws-load-balancer-controller -n kube-system --timeout=180s
       - name: Deploy application and HTTPS ingress
         run: |
           set -euo pipefail
