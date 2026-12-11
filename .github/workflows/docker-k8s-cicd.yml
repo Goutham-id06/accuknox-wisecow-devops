@@ -90,7 +90,7 @@ jobs:
 
       - name: Deploy Wisecow to EKS
         run: |
-          kubectl set image deployment/wisecow \
+          kubectl set image -f k8s/Deployment.yml \
             wisecow=goutham0604/wisecow:${{ github.sha }} \
             --local -o yaml > /tmp/deployment.yml
 
