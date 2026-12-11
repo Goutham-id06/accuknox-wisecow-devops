@@ -32,38 +32,39 @@ jobs:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ap-southeast-2
-      - name: Format and validate
-        run: |
-          terraform fmt -check -recursive
-          terraform init -backend=false -input=false
-          terraform validate
+      - name: Format
+        run: terraform fmt -check -recursive
       - name: Plan
         if: inputs.action == 'plan'
         run: |
-          if aws s3api head-bucket --bucket goutham-wisecow-tfstate-787361123180-ap-southeast-2 2>/dev/null; then
-            terraform init -input=false
+          BUCKET=goutham-wisecow-tfstate-787361123180-ap-southeast-2
+          if aws s3api head-bucket --bucket "$BUCKET" 2>/dev/null; then
+            terraform init -reconfigure -input=false
           else
             terraform init -backend=false -input=false
           fi
+          terraform validate
           terraform plan -input=false
       - name: Apply
         if: inputs.action == 'apply'
         run: |
           BUCKET=goutham-wisecow-tfstate-787361123180-ap-southeast-2
           if aws s3api head-bucket --bucket "$BUCKET" 2>/dev/null; then
-            terraform init -input=false
+            terraform init -reconfigure -input=false
           else
             terraform init -backend=false -input=false
+            terraform validate
             terraform apply -target=aws_s3_bucket.terraform_state -input=false -auto-approve
             terraform init -migrate-state -input=false
           fi
+          terraform validate
           terraform apply -input=false -auto-approve
       - name: Destroy
         if: inputs.action == 'destroy'
         run: |
           BUCKET=goutham-wisecow-tfstate-787361123180-ap-southeast-2
           if aws s3api head-bucket --bucket "$BUCKET" 2>/dev/null; then
-            terraform init -input=false
+            terraform init -reconfigure -input=false
             terraform state pull > /tmp/wisecow-state-backup.json
             mv backend.tf backend.tf.disabled
             terraform init -migrate-state -force-copy -input=false
