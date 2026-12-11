@@ -505,20 +505,28 @@ resource "aws_instance" "eks_admin" {
   user_data = <<-EOF
     #!/bin/bash
     set -euxo pipefail
-    dnf install -y curl
-    EKS_VERSION=$(aws eks describe-cluster --name ${var.eks_cluster_name} --region ${var.aws_region} --query 'cluster.version' --output text)
-    KUBECTL_VERSION=$(curl -fsSL "https://dl.k8s.io/release/$${EKS_VERSION}.txt")
-    curl -fsSLo /usr/local/bin/kubectl "https://dl.k8s.io/release/$${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
-    chmod 0755 /usr/local/bin/kubectl
+    exec > >(tee -a /var/log/wisecow-eks-admin-bootstrap.log | logger -t user-data -s 2>/dev/console) 2>&1
+
+    dnf install -y curl awscli
     systemctl enable --now amazon-ssm-agent
+
+    # Match kubectl minor version to the EKS control plane version.
+    EKS_VERSION=$(aws eks describe-cluster --name ${var.eks_cluster_name} --region ${var.aws_region} --query 'cluster.version' --output text)
+    KUBECTL_VERSION=$(curl -fsSL "https://dl.k8s.io/release/stable-${EKS_VERSION}.txt")
+    curl -fsSLo /usr/local/bin/kubectl "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl"
+    chmod 0755 /usr/local/bin/kubectl
+
     cat >/usr/local/bin/eks-connect <<'SCRIPT'
     #!/bin/bash
-    set -e
+    set -euo pipefail
+    export PATH=/usr/local/bin:/usr/bin:/bin
     aws eks update-kubeconfig --region ${var.aws_region} --name ${var.eks_cluster_name}
     kubectl get nodes -o wide
     kubectl get pods -A -o wide
     SCRIPT
     chmod 0755 /usr/local/bin/eks-connect
+
+    /usr/local/bin/kubectl version --client
   EOF
 
   depends_on = [
