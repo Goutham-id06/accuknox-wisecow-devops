@@ -1,82 +1,80 @@
 #!/usr/bin/env python3
-"""Check application availability using an HTTP request and status code."""
 
-import argparse
-import logging
+# Application Health Checker
+# Checks whether a website is responding.
+
 import sys
 import time
+from urllib.request import urlopen
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
 
 
-def configure_logging(log_file):
-    handlers = [logging.StreamHandler()]
-    if log_file:
-        handlers.append(logging.FileHandler(log_file))
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s: %(message)s",
-        handlers=handlers,
-    )
+# Get the website URL from the command line.
+if len(sys.argv) < 2:
+    print("Usage: python3 application_health.py https://example.com")
+    sys.exit(1)
+
+url = sys.argv[1]
+
+# Start measuring response time.
+start_time = time.time()
+
+try:
+    # Open the website and get its response.
+    response = urlopen(url, timeout=5)
+    status_code = response.getcode()
+    response.close()
+
+    end_time = time.time()
+    response_time = end_time - start_time
+
+    if status_code == 200:
+        result = "UP"
+        message = "Website is working correctly."
+    else:
+        result = "DOWN"
+        message = "Website returned an unexpected status."
+
+except HTTPError as error:
+    # Website responded, but returned an HTTP error.
+    status_code = error.code
+    end_time = time.time()
+    response_time = end_time - start_time
+    result = "DOWN"
+    message = "Website returned an HTTP error."
+
+except URLError as error:
+    # Website could not be reached.
+    status_code = "No response"
+    end_time = time.time()
+    response_time = end_time - start_time
+    result = "DOWN"
+    message = "Could not connect to the website: " + str(error.reason)
+
+except Exception as error:
+    # Handle any other unexpected error.
+    status_code = "Unknown"
+    end_time = time.time()
+    response_time = end_time - start_time
+    result = "DOWN"
+    message = "Error: " + str(error)
 
 
-def check_application(url, expected_status, timeout, expected_text):
-    request = Request(url, headers={"User-Agent": "AccuKnox-Application-Health-Checker"})
-    start = time.monotonic()
+# Display the result.
+output = result + ": " + url
+output = output + " | HTTP " + str(status_code)
+output = output + " | Response time: " + str(round(response_time, 3)) + " seconds"
+output = output + " | " + message
 
-    try:
-        with urlopen(request, timeout=timeout) as response:
-            status = response.status
-            body = response.read().decode("utf-8", errors="replace")
-    except HTTPError as error:
-        status = error.code
-        body = error.read().decode("utf-8", errors="replace")
-    except (URLError, TimeoutError, OSError) as error:
-        return False, None, time.monotonic() - start, str(error)
+print(output)
 
-    elapsed = time.monotonic() - start
-    if status != expected_status:
-        return False, status, elapsed, f"Expected HTTP {expected_status}, received HTTP {status}"
-    if expected_text and expected_text not in body:
-        return False, status, elapsed, f"HTTP {status} received, but expected content was not found"
-    return True, status, elapsed, "Application responded successfully"
+# Save the result in a log file.
+file = open("application_health.log", "a")
+file.write(output + "\n")
+file.close()
 
-
-def main():
-    parser = argparse.ArgumentParser(
-        description="Check whether a web application responds with the expected HTTP status."
-    )
-    parser.add_argument("url", help="Application URL, for example https://goutham.shop")
-    parser.add_argument("--expected-status", type=int, default=200)
-    parser.add_argument("--expect-text", help="Optional text that must appear in the response body")
-    parser.add_argument("--timeout", type=float, default=5.0)
-    parser.add_argument("--log-file", default="application_health.log")
-    args = parser.parse_args()
-
-    if not args.url.startswith(("http://", "https://")):
-        parser.error("URL must start with http:// or https://")
-    if not 100 <= args.expected_status <= 599 or args.timeout <= 0:
-        parser.error("Expected status must be 100-599 and timeout must be greater than zero")
-
-    configure_logging(args.log_file)
-    is_up, status, elapsed, message = check_application(
-        args.url, args.expected_status, args.timeout, args.expect_text
-    )
-
-    if is_up:
-        logging.info(
-            "UP: %s | HTTP %s | response time %.3fs | %s",
-            args.url, status, elapsed, message
-        )
-        return 0
-
-    status_text = f"HTTP {status}" if status is not None else "No HTTP response"
-    logging.error(
-        "DOWN: %s | %s | response time %.3fs | %s",
-        args.url, status_text, elapsed, message
-    )
-    return 1
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+# Return success or failure status.
+if result == "UP":
+    sys.exit(0)
+else:
+    sys.exit(1)
