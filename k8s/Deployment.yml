@@ -25,6 +25,13 @@ spec:
         app: wisecow
 
     spec:
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: wisecow
+              topologyKey: kubernetes.io/hostname
       containers:
         - name: wisecow
           image: goutham0604/wisecow:latest
