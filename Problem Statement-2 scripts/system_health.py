@@ -1,124 +1,121 @@
 #!/usr/bin/env python3
-"""Monitor Linux CPU, memory, disk usage, and process count."""
 
-import argparse
-import logging
+# System Health Monitoring Script
+# Checks CPU, memory, disk usage and running processes on Linux.
+
 import os
-import shutil
-import sys
 import time
+import shutil
 
 
-def configure_logging(log_file):
-    handlers = [logging.StreamHandler()]
-    if log_file:
-        handlers.append(logging.FileHandler(log_file))
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s: %(message)s",
-        handlers=handlers,
-    )
+# Read CPU information from Linux.
+def get_cpu_usage():
+    file = open("/proc/stat", "r")
+    first_line = file.readline()
+    file.close()
+
+    values = first_line.split()
+    idle_before = int(values[4])
+    total_before = 0
+
+    for value in values[1:]:
+        total_before = total_before + int(value)
+
+    time.sleep(1)
+
+    file = open("/proc/stat", "r")
+    second_line = file.readline()
+    file.close()
+
+    values = second_line.split()
+    idle_after = int(values[4])
+    total_after = 0
+
+    for value in values[1:]:
+        total_after = total_after + int(value)
+
+    total_difference = total_after - total_before
+    idle_difference = idle_after - idle_before
+
+    if total_difference == 0:
+        return 0
+
+    cpu = (1 - idle_difference / total_difference) * 100
+    return cpu
 
 
-def cpu_usage(sample_seconds):
-    """Calculate CPU usage from Linux /proc/stat over a sampling interval."""
-    def read_counters():
-        with open("/proc/stat", "r", encoding="utf-8") as stat_file:
-            fields = stat_file.readline().split()
-        if not fields or fields[0] != "cpu":
-            raise RuntimeError("Unable to read aggregate CPU counters from /proc/stat")
-        values = [int(value) for value in fields[1:]]
-        idle = values[3] + (values[4] if len(values) > 4 else 0)
-        return sum(values), idle
+# Read memory information from Linux.
+def get_memory_usage():
+    file = open("/proc/meminfo", "r")
+    lines = file.readlines()
+    file.close()
 
-    first_total, first_idle = read_counters()
-    time.sleep(sample_seconds)
-    second_total, second_idle = read_counters()
-    total_delta = second_total - first_total
-    idle_delta = second_idle - first_idle
-    if total_delta <= 0:
-        raise RuntimeError("CPU counters did not advance; cannot calculate usage")
-    return max(0.0, min(100.0, (1 - idle_delta / total_delta) * 100))
+    total_memory = 0
+    available_memory = 0
 
+    for line in lines:
+        if line.startswith("MemTotal"):
+            total_memory = int(line.split()[1])
+        if line.startswith("MemAvailable"):
+            available_memory = int(line.split()[1])
 
-def memory_usage():
-    """Return memory usage percentage using MemAvailable from /proc/meminfo."""
-    values = {}
-    with open("/proc/meminfo", "r", encoding="utf-8") as meminfo:
-        for line in meminfo:
-            key, value = line.split(":", 1)
-            if key in ("MemTotal", "MemAvailable"):
-                values[key] = int(value.strip().split()[0])
-    total = values["MemTotal"]
-    available = values["MemAvailable"]
-    if total <= 0:
-        raise RuntimeError("Invalid total memory reported by /proc/meminfo")
-    return (total - available) / total * 100
+    used_memory = total_memory - available_memory
+    memory_percent = (used_memory / total_memory) * 100
+    return memory_percent
 
 
-def process_count():
-    """Count visible Linux processes by numeric entries in /proc."""
-    return sum(entry.name.isdigit() for entry in os.scandir("/proc"))
+# Check disk usage of the root filesystem.
+def get_disk_usage():
+    disk = shutil.disk_usage("/")
+    disk_percent = (disk.used / disk.total) * 100
+    return disk_percent
 
 
-def main():
-    parser = argparse.ArgumentParser(
-        description="Check Linux CPU, memory, disk usage, and running process count."
-    )
-    parser.add_argument("--path", default="/", help="Filesystem path to check (default: /)")
-    parser.add_argument("--cpu-threshold", type=float, default=80.0)
-    parser.add_argument("--memory-threshold", type=float, default=80.0)
-    parser.add_argument("--disk-threshold", type=float, default=80.0)
-    parser.add_argument("--process-threshold", type=int, default=300)
-    parser.add_argument("--sample-seconds", type=float, default=1.0)
-    parser.add_argument("--log-file", default="system_health.log")
-    args = parser.parse_args()
+# Count running processes using numbered folders in /proc.
+def get_process_count():
+    count = 0
 
-    for name in ("cpu_threshold", "memory_threshold", "disk_threshold"):
-        if not 0 <= getattr(args, name) <= 100:
-            parser.error(f"--{name.replace('_', '-')} must be between 0 and 100")
-    if args.process_threshold < 1 or args.sample_seconds <= 0:
-        parser.error("process threshold and sample interval must be greater than zero")
+    for item in os.listdir("/proc"):
+        if item.isdigit():
+            count = count + 1
 
-    configure_logging(args.log_file)
-    try:
-        cpu = cpu_usage(args.sample_seconds)
-        memory = memory_usage()
-        disk = shutil.disk_usage(args.path)
-        disk_percent = disk.used / disk.total * 100
-        processes = process_count()
-    except (OSError, KeyError, RuntimeError, ValueError) as error:
-        logging.exception("Unable to complete system health check: %s", error)
-        return 2
-
-    logging.info("Linux system health report")
-    logging.info("CPU usage: %.2f%% (threshold: %.2f%%)", cpu, args.cpu_threshold)
-    logging.info("Memory usage: %.2f%% (threshold: %.2f%%)", memory, args.memory_threshold)
-    logging.info(
-        "Disk usage on %s: %.2f%% (threshold: %.2f%%)",
-        args.path, disk_percent, args.disk_threshold
-    )
-    logging.info(
-        "Running processes: %d (threshold: %d)", processes, args.process_threshold
-    )
-
-    alerts = []
-    if cpu > args.cpu_threshold:
-        alerts.append(f"CPU usage is above threshold: {cpu:.2f}%")
-    if memory > args.memory_threshold:
-        alerts.append(f"Memory usage is above threshold: {memory:.2f}%")
-    if disk_percent > args.disk_threshold:
-        alerts.append(f"Disk usage on {args.path} is above threshold: {disk_percent:.2f}%")
-    if processes > args.process_threshold:
-        alerts.append(f"Process count is above threshold: {processes}")
-
-    for alert in alerts:
-        logging.warning("ALERT: %s", alert)
-    if not alerts:
-        logging.info("All monitored metrics are within configured thresholds.")
-
-    return 1 if alerts else 0
+    return count
 
 
-if __name__ == "__main__":
-    sys.exit(main())
+# Print the result and save it in a log file.
+def show_result(message):
+    print(message)
+
+    file = open("system_health.log", "a")
+    file.write(message + "\n")
+    file.close()
+
+
+# Main program starts here.
+cpu = get_cpu_usage()
+memory = get_memory_usage()
+disk = get_disk_usage()
+processes = get_process_count()
+
+show_result("System Health Report")
+show_result("--------------------")
+show_result("CPU Usage: " + str(round(cpu, 2)) + "%")
+show_result("Memory Usage: " + str(round(memory, 2)) + "%")
+show_result("Disk Usage: " + str(round(disk, 2)) + "%")
+show_result("Running Processes: " + str(processes))
+
+# Simple alert thresholds.
+if cpu > 80:
+    show_result("WARNING: CPU usage is above 80%")
+
+if memory > 80:
+    show_result("WARNING: Memory usage is above 80%")
+
+if disk > 80:
+    show_result("WARNING: Disk usage is above 80%")
+
+if processes > 300:
+    show_result("WARNING: Process count is above 300")
+
+if cpu <= 80 and memory <= 80 and disk <= 80 and processes <= 300:
+    show_result("All system values are within normal limits.")
