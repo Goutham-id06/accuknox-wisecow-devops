@@ -6,6 +6,7 @@ on:
     paths:
       - "app/**"
       - "Dockerfile"
+      - ".github/workflows/docker-k8s-cicd.yml"
   workflow_run:
     workflows: ["Terraform Infrastructure"]
     types: [completed]
