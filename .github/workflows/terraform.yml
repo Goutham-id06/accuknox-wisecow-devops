@@ -51,8 +51,9 @@ jobs:
           fi
           terraform validate
           terraform plan -input=false
+          if [ -f backend.tf.disabled ]; then mv backend.tf.disabled backend.tf; fi
       - name: Apply
-        if: inputs.action == 'apply'
+        if: github.event_name == 'push' || inputs.action == 'apply'
         run: |
           BUCKET=goutham-wisecow-tfstate-787361123180-ap-southeast-2
           if aws s3api head-bucket --bucket "$BUCKET" 2>/dev/null; then
