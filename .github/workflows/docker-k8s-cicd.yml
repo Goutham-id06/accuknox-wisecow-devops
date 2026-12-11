@@ -6,8 +6,6 @@ on:
     paths:
       - "app/**"
       - "Dockerfile"
-      - "k8s/**"
-      - ".github/workflows/docker-k8s-cicd.yml"
   workflow_dispatch:
     inputs:
       deploy_to_eks:
