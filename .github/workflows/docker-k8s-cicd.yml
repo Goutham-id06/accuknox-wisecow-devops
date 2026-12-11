@@ -1,17 +1,21 @@
-name: Wisecow Docker and Kubernetes CI/CD 
-on: 
+
+name: Wisecow Docker and Kubernetes CI/CD
+
+on:
   push:
     branches:
       - main
     paths:
       - "app/**"
       - "Dockerfile"
+      - "k8s/**"
       - ".github/workflows/docker-k8s-cicd.yml"
 
 jobs:
   docker:
     name: Build and Push Docker Image
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
@@ -24,13 +28,12 @@ jobs:
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-          
-      - name: Build Docker Image 
+
+      - name: Build Docker Image
         run: |
           docker build -t goutham0604/wisecow:${{ github.sha }} .
           docker tag goutham0604/wisecow:${{ github.sha }} goutham0604/wisecow:latest
 
-      
       - name: Test Docker Image
         run: |
           set -e
@@ -53,8 +56,46 @@ jobs:
 
           echo "Wisecow application test passed!"
 
-
       - name: Push Docker Image
         run: |
           docker push goutham0604/wisecow:${{ github.sha }}
           docker push goutham0604/wisecow:latest
+
+  deploy:
+    name: Deploy to Amazon EKS
+    needs: docker
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ap-southeast-2
+
+      - name: Install kubectl
+        uses: azure/setup-kubectl@v4
+        with:
+          version: '1.32.0'
+
+      - name: Update kubeconfig
+        run: |
+          aws eks update-kubeconfig \
+            --region ap-southeast-2 \
+            --name wisecow-eks
+
+      - name: Deploy Wisecow to EKS
+        run: |
+          kubectl set image deployment/wisecow \
+            wisecow=goutham0604/wisecow:${{ github.sha }} \
+            --local -o yaml > /tmp/deployment.yml
+
+          kubectl apply -f /tmp/deployment.yml
+          kubectl apply -f k8s/service.yml
+          kubectl apply -f k8s/ingress.yml
+
+          kubectl rollout status deployment/wisecow --timeout=180s
