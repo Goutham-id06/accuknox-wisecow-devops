@@ -45,6 +45,9 @@ jobs:
           BUCKET=goutham-wisecow-tfstate-787361123180-ap-southeast-2
           if aws s3api head-bucket --bucket "$BUCKET" 2>/dev/null; then
             terraform init -reconfigure -input=false
+            if ! terraform state show aws_s3_bucket.terraform_state >/dev/null 2>&1; then
+              terraform import -input=false aws_s3_bucket.terraform_state "$BUCKET"
+            fi
           else
             mv backend.tf backend.tf.disabled
             terraform init -input=false
@@ -64,7 +67,7 @@ jobs:
             terraform validate
             terraform apply -target=aws_s3_bucket.terraform_state -input=false -auto-approve
             mv backend.tf.disabled backend.tf
-            terraform init -migrate-state -input=false
+            terraform init -migrate-state -force-copy -input=false
           fi
           terraform validate
           terraform apply -input=false -auto-approve
