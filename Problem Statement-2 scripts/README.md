@@ -1,11 +1,8 @@
 # Problem Statement 2 — Python Automation Scripts
 
-This folder contains the two Python automation scripts selected for Problem Statement 2:
+This folder contains the two Python scripts selected for Problem Statement 2. They are written with beginner-friendly Python concepts such as variables, functions, loops, `if/else`, and `try/except`.
 
-1. System Health Monitoring
-2. Application Health Checker
-
-Both scripts use Python's standard library and were tested on an Amazon Linux EC2 instance.
+Both scripts were tested on an Amazon Linux EC2 instance.
 
 ## Requirements
 
@@ -13,48 +10,47 @@ Both scripts use Python's standard library and were tested on an Amazon Linux EC
 - Python 3
 - No third-party Python packages required
 
-Run the commands below from the repository root.
+Run the commands from the repository root.
 
 ## 1. System Health Monitoring
 
 **File:** `system_health.py`
 
-Monitors CPU utilization, memory utilization, disk utilization, and running process count. It compares each metric against configurable thresholds and reports warnings when a threshold is exceeded. Output is written to the terminal and, by default, to `system_health.log`.
+This script checks four basic system details:
 
-### Run with default thresholds
+- CPU usage
+- Memory usage
+- Disk usage
+- Number of running processes
+
+It compares the results with simple fixed limits (80% for CPU, memory and disk; 300 processes). If a value is above its limit, it prints a warning. It also saves the output in `system_health.log`.
+
+### Run the script
 
 ```bash
 python3 "Problem Statement-2 scripts/system_health.py"
 ```
 
-Default alert thresholds:
+### How it works
 
-| Metric | Default threshold |
-|---|---:|
-| CPU usage | 80% |
-| Memory usage | 80% |
-| Disk usage | 80% |
-| Process count | 300 |
-
-### Test alert handling
-
-```bash
-python3 "Problem Statement-2 scripts/system_health.py" --process-threshold 1
-```
-
-### Customize thresholds
-
-```bash
-python3 "Problem Statement-2 scripts/system_health.py" --cpu-threshold 75 --memory-threshold 80 --disk-threshold 85 --process-threshold 300
-```
-
-Exit codes: `0` = metrics within thresholds, `1` = alert raised, `2` = monitoring run could not complete.
+1. Reads CPU information from Linux `/proc/stat`.
+2. Reads memory information from `/proc/meminfo`.
+3. Uses Python's `shutil` module to check disk usage.
+4. Counts numbered process folders inside `/proc`.
+5. Prints the results and warns if a limit is exceeded.
 
 ## 2. Application Health Checker
 
 **File:** `application_health.py`
 
-Checks whether an HTTP/HTTPS endpoint responds as expected. It reports UP/DOWN status, HTTP response code, response time, and connection, URL, or timeout errors. The default expected HTTP status is `200`, with a default timeout of 5 seconds. An optional expected response-text check is supported. Results are written to the terminal and, by default, to `application_health.log`.
+This script checks whether a website is responding. It displays:
+
+- UP or DOWN status
+- HTTP status code
+- Response time
+- A short message about the result
+
+It saves each result in `application_health.log`.
 
 ### Check the deployed application
 
@@ -62,19 +58,19 @@ Checks whether an HTTP/HTTPS endpoint responds as expected. It reports UP/DOWN s
 python3 "Problem Statement-2 scripts/application_health.py" https://goutham.shop
 ```
 
-### Test a failed endpoint
+### Test an unavailable application
 
 ```bash
 python3 "Problem Statement-2 scripts/application_health.py" http://127.0.0.1:9999
 ```
 
-### Customize the check
+### How it works
 
-```bash
-python3 "Problem Statement-2 scripts/application_health.py" https://goutham.shop --expected-status 200 --timeout 10
-```
-
-Use `--expect-text` to require specific text in the response body. Exit codes: `0` = check succeeded, `1` = application is down or the response did not match expectations.
+1. Gets the website URL from the command line.
+2. Sends a request to the website.
+3. Measures how long the response takes.
+4. Uses `try/except` to handle connection and HTTP errors.
+5. Prints and saves the result.
 
 ## Validation performed
 
@@ -82,8 +78,8 @@ Both scripts were tested on the project's Amazon Linux EC2 instance.
 
 | Script | Test | Result |
 |---|---|---|
-| System health | Default thresholds | Metrics within configured thresholds |
-| System health | Process threshold set to 1 | Alert raised; 103 processes exceeded the threshold |
+| System health | Normal run | Metrics reported within configured limits |
+| System health | Alert check | Warning triggered when the process limit was set to 1 in the earlier test |
 | Application health | `https://goutham.shop` | UP, HTTP 200 |
 | Application health | `http://127.0.0.1:9999` | DOWN, connection refused |
 
@@ -93,6 +89,6 @@ The `ScreenShots/` subfolder contains the screenshots for the two automation obj
 
 ## Notes
 
-- Run these scripts on Linux. The system monitoring script reads Linux system information from `/proc`.
-- Log files are generated at runtime in the current working directory unless another log-file path is supplied.
-- These are lightweight assignment examples; production monitoring may require additional metrics, alert delivery, and centralized log collection.
+- These scripts are intended to run on Linux. The system health script reads information from Linux's `/proc` directory.
+- Log files are created in the directory where you run the commands.
+- The system health thresholds are intentionally kept simple and are written directly in the script.
