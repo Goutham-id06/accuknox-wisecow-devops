@@ -1,6 +1,11 @@
 name: Terraform Infrastructure
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "terraform/**"
+      - ".github/workflows/terraform.yml"
   workflow_dispatch:
     inputs:
       action:
@@ -35,7 +40,7 @@ jobs:
       - name: Format
         run: terraform fmt -recursive
       - name: Plan
-        if: inputs.action == 'plan'
+        if: github.event_name == 'push' || inputs.action == 'plan'
         run: |
           BUCKET=goutham-wisecow-tfstate-787361123180-ap-southeast-2
           if aws s3api head-bucket --bucket "$BUCKET" 2>/dev/null; then
