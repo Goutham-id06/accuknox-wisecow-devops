@@ -60,6 +60,8 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ap-southeast-2
       - uses: azure/setup-helm@v4
+        with:
+          version: v3.17.3
       - name: Install kubectl matching EKS version
         run: |
           EKS_MINOR=$(aws eks describe-cluster --name wisecow-eks --region ap-southeast-2 --query 'cluster.version' --output text)
@@ -86,7 +88,10 @@ jobs:
         env:
           ACM_CERTIFICATE_ARN: ${{ secrets.ACM_CERTIFICATE_ARN }}
         run: |
-          test -n "$ACM_CERTIFICATE_ARN" || { echo "Missing GitHub secret ACM_CERTIFICATE_ARN"; exit 1; }
+          if [ -z "$ACM_CERTIFICATE_ARN" ]; then
+            ACM_CERTIFICATE_ARN=$(aws acm list-certificates --region ap-southeast-2 --query "CertificateSummaryList[?DomainName=='goutham.shop' && Status=='ISSUED'].CertificateArn | [0]" --output text)
+          fi
+          test -n "$ACM_CERTIFICATE_ARN" && test "$ACM_CERTIFICATE_ARN" != "None" || { echo "No issued ACM certificate found for goutham.shop. Add ACM_CERTIFICATE_ARN as a GitHub secret."; exit 1; }
           sed "s|\${ACM_CERTIFICATE_ARN}|$ACM_CERTIFICATE_ARN|g" k8s/ingress.yml > /tmp/ingress.yml
           kubectl set image -f k8s/Deployment.yml wisecow=goutham0604/wisecow:${{ github.sha }} --local -o yaml > /tmp/deployment.yml
           kubectl apply -f /tmp/deployment.yml
