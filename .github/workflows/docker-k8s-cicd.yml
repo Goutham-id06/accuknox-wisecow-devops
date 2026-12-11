@@ -118,11 +118,9 @@ jobs:
             aws acm describe-certificate --region ap-southeast-2 --certificate-arn "$ACM_CERTIFICATE_ARN" \
               --query 'Certificate.DomainValidationOptions[].{Domain:DomainName,Name:ResourceRecord.Name,Type:ResourceRecord.Type,Value:ResourceRecord.Value,Status:ValidationStatus}' \
               --output table
-            sed \
-              -e '/alb.ingress.kubernetes.io/listen-ports:/d' \
-              -e '/alb.ingress.kubernetes.io/ssl-redirect:/d' \
-              -e '/alb.ingress.kubernetes.io/certificate-arn:/d' \
-              k8s/ingress.yml > /tmp/ingress.yml
+            grep -vF 'alb.ingress.kubernetes.io/listen-ports:' k8s/ingress.yml | \
+              grep -vF 'alb.ingress.kubernetes.io/ssl-redirect:' | \
+              grep -vF 'alb.ingress.kubernetes.io/certificate-arn:' > /tmp/ingress.yml
           fi
 
           kubectl set image -f k8s/Deployment.yml wisecow=goutham0604/wisecow:${{ github.sha }} --local -o yaml > /tmp/deployment.yml
