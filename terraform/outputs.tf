@@ -58,3 +58,23 @@ output "eks_node_group_name" {
   description = "Name of the EKS managed node group"
   value       = aws_eks_node_group.main.node_group_name
 }
+
+
+# ==========================================
+# KUBERNETES ADMIN HOST OUTPUTS
+# ==========================================
+
+output "eks_admin_instance_id" {
+  description = "EC2 instance ID for the EKS administration host"
+  value       = aws_instance.eks_admin.id
+}
+
+output "eks_admin_public_ip" {
+  description = "Public IP of the SSM-managed EKS administration host"
+  value       = aws_instance.eks_admin.public_ip
+}
+
+output "eks_admin_private_ip" {
+  description = "Private IP of the EKS administration host"
+  value       = aws_instance.eks_admin.private_ip
+}
