@@ -1,6 +1,12 @@
 name: Wisecow Docker and Kubernetes CI/CD
 
 on:
+  pull_request:
+    paths:
+      - "app/**"
+      - "Dockerfile"
+      - "k8s/**"
+      - ".github/workflows/docker-k8s-cicd.yml"
   push:
     branches:
       - main
@@ -9,7 +15,6 @@ on:
       - "Dockerfile"
       - "k8s/**"
       - ".github/workflows/docker-k8s-cicd.yml"
-
   workflow_dispatch:
     inputs:
       deploy_to_eks:
@@ -22,12 +27,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: wisecow-application-deploy
+  group: wisecow-application-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'deploy' }}
   cancel-in-progress: false
 
 jobs:
   docker:
-    name: Build and Push Docker Image
+    name: Build and Test Docker Image
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
@@ -37,6 +42,7 @@ jobs:
         uses: docker/setup-buildx-action@v3
 
       - name: Login to DockerHub
+        if: github.event_name != 'pull_request'
         uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -44,8 +50,8 @@ jobs:
 
       - name: Build Docker Image
         run: |
+          set -euo pipefail
           docker build -t goutham0604/wisecow:${{ github.sha }} .
-          docker tag goutham0604/wisecow:${{ github.sha }} goutham0604/wisecow:latest
 
       - name: Test Docker Image
         run: |
@@ -62,8 +68,11 @@ jobs:
           grep -q "<pre>" response.html
           echo "Wisecow application test passed."
 
-      - name: Push Docker Image
+      - name: Tag and Push Docker Image
+        if: github.event_name != 'pull_request'
         run: |
+          set -euo pipefail
+          docker tag goutham0604/wisecow:${{ github.sha }} goutham0604/wisecow:latest
           docker push goutham0604/wisecow:${{ github.sha }}
           docker push goutham0604/wisecow:latest
 
@@ -71,7 +80,7 @@ jobs:
     name: Install Load Balancer Controller and Deploy to EKS
     needs: docker
     runs-on: ubuntu-latest
-    if: github.event_name == 'push' || inputs.deploy_to_eks
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.deploy_to_eks)
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
